@@ -3,6 +3,20 @@ All notable changes to **@flomentumsolutions/capacitor-health-extended** will be
 This project adheres to [Semantic Versioning](https://semver.org/) and the
 [Keep a Changelog](https://keepachangelog.com/) style guide.
 
+## [0.9.6] – 2026-12-16
+### Changed
+- **Documentation**: Updated TypeScript JSDoc in `src/definitions.ts` and regenerated `README.md` API documentation for `checkHealthPermissions()` and `queryLatestSample()` (also picking up `isHealthAvailable()`'s `status` return type).
+
+### Fixed
+- **iOS HealthKit Read Permission Detection**: `checkHealthPermissions()` now checks read-only sample types via `HKHealthStore.getRequestStatusForAuthorization(toShare:read:)` (coordinated via `DispatchGroup` and `NSLock`) instead of `authorizationStatus(for:)`, which only tracks write/share status. `isCharacteristicAuthorized()` now returns `false` for both `.errorAuthorizationDenied` and `.errorAuthorizationNotDetermined`.
+- **iOS Latest Quantity Sample Query**: `queryLatestSample()` for quantity types now passes `predicate: nil` to `HKSampleQuery` (sorted descending by `HKSampleSortIdentifierStartDate`, `limit: 1`), avoiding dropped samples caused by `.strictEndDate` on end-of-day timestamps or minor clock skew.
+- **Android Latest Body Fat Query**: `readLatestBodyFat()` now sets `ascendingOrder = false` to return the most recent `BodyFatRecord` instead of the oldest, and omits `value` / `timestamp` (null via `toEpochMilli()`) when no record exists instead of emitting synthetic `0.0` / `0`, matching `readLatestWeight()` and `readLatestHeight()`.
+
+### Security
+- Updated transitive devDependencies via `npm audit fix` (`cross-spawn`, `glob`, `minimatch`) and overrode transitive `tar` to `^8.1.9`, achieving 0 vulnerabilities under `npm audit`.
+
+---
+
 ## [0.9.5] – 2026-11-04
 ### Changed
 - **Android 14 & Health Connect Framework Support**:

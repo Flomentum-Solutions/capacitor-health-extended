@@ -67,64 +67,72 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
+        let group = DispatchGroup()
+        let resultLock = NSLock()
         var result: [String: Bool] = [:]
 
+        func setResult(_ key: String, _ value: Bool) {
+            resultLock.lock()
+            result[key] = value
+            resultLock.unlock()
+        }
+
         for permission in permissions {
-            // Resolve Mappings
             let readTypes = permissionToHKObjectType(permission)
             let shareTypes = permissionToHKSampleType(permission)
-            
-            // Prevent invalid/typo permissions from defaulting to "true"
+
+            // Prevent invalid/typo permissions from defaulting to "true".
             if readTypes.isEmpty && shareTypes.isEmpty {
                 print("⚡️ [HealthPlugin] Warning: Permission '\(permission)' is not mapped to any HealthKit types.")
-                result[permission] = false
+                setResult(permission, false)
                 continue
             }
 
-            // Determine Intent (Write vs Read)
-            // If the permission maps to any shareable types, treat it as a Write request.
             let isWriteRequest = !shareTypes.isEmpty
-            
-            var isGranted = true
 
             if isWriteRequest {
-                // WRITE LOGIC: Strict
-                // Multi-type permissions must be All-or-Nothing for data integrity.
+                // WRITE LOGIC: Strict all-or-nothing check across share types.
+                var isGranted = true
                 for type in shareTypes {
                     if healthStore.authorizationStatus(for: type) != .sharingAuthorized {
                         isGranted = false
                         break
                     }
                 }
-            } else {
-                // READ LOGIC: Hybrid (Strict Characteristic / Optimistic Sample)
-                for type in readTypes {
-                    if let charType = type as? HKCharacteristicType {
-                        // Characteristics: Strict Probe
-                        // We strictly check these because they throw explicit errors on denial.
-                        if !isCharacteristicAuthorized(charType) {
-                            isGranted = false
-                            break
-                        }
-                    } else {
-                        // Sample Types: Optimistic Check
-                        // Strategy:
-                        // - If .notDetermined: We definitely need to ask. Return false.
-                        // - If .sharingDenied: User explicitly denied OR it's a read-only masking. 
-                        //   We MUST return 'true' here. If we return 'false', the app will loop 
-                        //   requests forever because we cannot distinguish Denied from "No Data".
-                        if healthStore.authorizationStatus(for: type) == .notDetermined {
-                            isGranted = false
-                            break
-                        }
-                    }
-                }
+                setResult(permission, isGranted)
+                continue
             }
-            
-            result[permission] = isGranted
+
+            // READ LOGIC: Hybrid (strict characteristic probe + HealthKit request-status check for samples).
+            let characteristicTypes = readTypes.compactMap { $0 as? HKCharacteristicType }
+            let sampleReadTypes = readTypes.filter { !($0 is HKCharacteristicType) }
+
+            let characteristicsGranted = characteristicTypes.allSatisfy { isCharacteristicAuthorized($0) }
+            if !characteristicsGranted {
+                setResult(permission, false)
+                continue
+            }
+
+            if sampleReadTypes.isEmpty {
+                setResult(permission, true)
+                continue
+            }
+
+            group.enter()
+            healthStore.getRequestStatusForAuthorization(toShare: Set<HKSampleType>(), read: Set(sampleReadTypes)) { status, error in
+                // .unnecessary indicates the user has already been prompted for these read types.
+                let granted = (error == nil && status == .unnecessary)
+                setResult(permission, granted)
+                group.leave()
+            }
         }
 
-        call.resolve(["permissions": result])
+        group.notify(queue: .main) {
+            resultLock.lock()
+            let finalResult = result
+            resultLock.unlock()
+            call.resolve(["permissions": finalResult])
+        }
     }
 
     // Helper: Accurately checks Characteristic read access by attempting a fetch.
@@ -148,8 +156,7 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             return true
         } catch let error as HKError {
-            // If the system explicitly says "Authorization Denied", we know for sure.
-            return error.code != .errorAuthorizationDenied
+            return error.code != .errorAuthorizationDenied && error.code != .errorAuthorizationNotDetermined
         } catch {
             // Other errors (device not supported, etc) implies we can't read it.
             return false
@@ -693,9 +700,8 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
-        let predicate = HKQuery.predicateForSamples(withStart: Date.distantPast, end: Date(), options: .strictEndDate)
 
-        let query = HKSampleQuery(sampleType: type, predicate: predicate, limit: 1, sortDescriptors: [sortDescriptor]) { _, samples, error in
+        let query = HKSampleQuery(sampleType: type, predicate: nil, limit: 1, sortDescriptors: [sortDescriptor]) { _, samples, error in
             
             print("⚡️ [HealthPlugin] Query completed for \(dataTypeString): \(samples?.count ?? 0) samples, error: \(error?.localizedDescription ?? "none")")
             

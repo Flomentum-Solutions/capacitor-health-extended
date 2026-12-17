@@ -1,6 +1,6 @@
 {
   "name": "@flomentumsolutions/capacitor-health-extended",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "Capacitor plugin for Apple HealthKit and Google Health Connect Platform",
   "main": "dist/plugin.cjs.js",
   "module": "dist/esm/index.js",
@@ -99,7 +99,8 @@
     "xcode": {
       "uuid": "^11.1.1"
     },
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.4",
+    "tar": "^8.1.9"
   },
   "prettier": "@ionic/prettier-config",
   "swiftlint": "@ionic/swiftlint-config",

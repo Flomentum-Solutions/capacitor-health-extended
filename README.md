@@ -229,8 +229,7 @@ This setup ensures your WebView will load HTTPS content securely and complies wi
 
 ## iOS read-permission UX hint
 
-On iOS, `checkHealthPermissions` is optimistic for read sample permissions because HealthKit does not distinguish
-denied access from empty data. If a query returns no results, prompt the user to verify Apple Health settings.
+On iOS, `checkHealthPermissions` checks read sample permissions via `getRequestStatusForAuthorization` (optimistic once prompted, because HealthKit does not distinguish denied read access from empty data) and probes characteristics strictly for denied or not-determined states. If a query returns no results, prompt the user to verify Apple Health settings.
 
 ```typescript
 import { Health, type HealthPermission } from '@flomentumsolutions/capacitor-health-extended';
@@ -290,14 +289,14 @@ export async function queryWithHealthEmptyHint<T>(
 ### isHealthAvailable()
 
 ```typescript
-isHealthAvailable() => Promise<{ available: boolean; }>
+isHealthAvailable() => Promise<{ available: boolean; status?: 'AVAILABLE' | 'PROVIDER_UPDATE_REQUIRED' | 'UNAVAILABLE'; }>
 ```
 
 Checks if health API is available.
 Android: If false is returned, the Google Health Connect app is probably not installed.
 See showHealthConnectInPlayStore()
 
-**Returns:** <code>Promise&lt;{ available: boolean; }&gt;</code>
+**Returns:** <code>Promise&lt;{ available: boolean; status?: 'AVAILABLE' | 'PROVIDER_UPDATE_REQUIRED' | 'UNAVAILABLE'; }&gt;</code>
 
 --------------------
 
@@ -310,9 +309,10 @@ checkHealthPermissions(permissions: PermissionsRequest) => Promise<PermissionRes
 
 Returns whether each permission is granted.
 Android: Uses Health Connect grant state.
-iOS: Write permissions are strict. Read permissions for sample types are optimistic because HealthKit does not
-distinguish denied vs no data; this returns false only when the read permission is not determined. For
-characteristics, this probes access and returns false when denied.
+iOS: Write permissions are checked strictly via `authorizationStatus(for:)`. Read permissions for sample types
+use `getRequestStatusForAuthorization`, returning `false` when unprompted and `true` once prompted because
+HealthKit does not distinguish read denial from empty data. Characteristic read permissions probe access and
+return `false` when denied or not determined.
 UX tip: If this returns true but a query yields no results, show a hint to check Apple Health settings.
 
 | Param             | Type                                                              | Description          |
@@ -454,6 +454,8 @@ queryLatestSample(request: { dataType: LatestDataType; }) => Promise<QueryLatest
 Query latest sample for a specific data type
 - Latest sleep sample returns the most recent complete sleep session (asleep states only) from the last ~36 hours; if a longer overnight session exists, shorter naps are ignored.
 - `sleep-rem` returns REM duration (minutes) for the latest sleep session; requires iOS 16+ sleep stages and Health Connect REM data on Android.
+- iOS: Quantity sample queries fetch the newest sample sorted descending by start date without an upper-bound `.strictEndDate` cutoff, avoiding dropped end-of-day or minor clock-skewed samples.
+- Android: `weight`, `height`, and `body-fat` query in descending order (`ascendingOrder = false`) and omit `value` / `timestamp` (null) when no record is stored rather than emitting a synthetic `0`.
 
 | Param         | Type                                                                     |
 | ------------- | ------------------------------------------------------------------------ |

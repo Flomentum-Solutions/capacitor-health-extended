@@ -768,12 +768,13 @@ class HealthPlugin : Plugin() {
         val request = ReadRecordsRequest(
             recordType = BodyFatRecord::class,
             timeRangeFilter = TimeRangeFilter.after(Instant.EPOCH),
+            ascendingOrder = false,
             pageSize = 1
         )
         val record = healthConnectClient.readRecords(request).records.firstOrNull()
         return JSObject().apply {
-            put("value", record?.percentage?.value ?: 0.0)
-            put("timestamp", (record?.time?.epochSecond ?: 0) * 1000)
+            put("value", record?.percentage?.value)
+            put("timestamp", record?.time?.toEpochMilli())
             put("unit", "percent")
         }
     }
